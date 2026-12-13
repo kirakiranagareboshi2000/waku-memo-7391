@@ -1,0 +1,1483 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>モンスト 厳選メモ & パーティ編成</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+
+    <!-- 別ファイルのキャラマスターを読み込み -->
+    <script src="./characters.js"></script>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // characters.js の CHAR_MASTER を取得
+        const MASTER_CHARS = typeof CHAR_MASTER !== 'undefined' ? CHAR_MASTER : [];
+
+        // カタカナ -> ひらがな変換
+        const toHiragana = (str = '') =>
+            str.replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60)).toLowerCase();
+
+        // 全角数字 -> 半角数字変換
+        const toHalfWidthDigits = (str = '') =>
+            str.replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).trim();
+
+        // 階級リスト
+        const GRADE_TABS = [
+            { id: 'EL', label: '特級EL', short: '特EL' },
+            { id: 'L', label: '特級L', short: '特L' },
+            { id: 'M', label: '特級M', short: '特M' },
+            { id: 'N', label: '特級', short: '特級' }
+        ];
+
+        // 2段目（属性・系統）タブ（同族 / 撃種 / 戦型 で使用）
+        const ATTR_TABS = [
+            { id: 'atk', label: '加撃' },
+            { id: 'hp', label: '加命' },
+            { id: 'spd', label: '加速' }
+        ];
+
+        // わくわくの実マスター＆階級別ステータス
+        // tags: ['atk'] | ['hp'] | ['atk', 'hp'] | ['atk', 'spd'] | ['hp', 'spd']（複数指定すると該当タブ両方に表示）
+        const FRUIT_LIST = [
+            // --- 同族 ---
+            {
+                id: 'd_kageki', name: '同族・加撃', group: 'douzoku', target: 'douzoku', tags: ['atk'],
+                grades: {
+                    EL: { atk: 3300, hp: 0, spd: 0 },
+                    L: { atk: 3000, hp: 0, spd: 0 },
+                    M: { atk: 2500, hp: 0, spd: 0 },
+                    N: { atk: 2000, hp: 0, spd: 0 }
+                }
+            },
+            {
+                id: 'd_kame', name: '同族・加命', group: 'douzoku', target: 'douzoku', tags: ['hp'],
+                grades: {
+                    EL: { atk: 0, hp: 3300, spd: 0 },
+                    L: { atk: 0, hp: 3000, spd: 0 },
+                    M: { atk: 0, hp: 2500, spd: 0 },
+                    N: { atk: 0, hp: 2000, spd: 0 }
+                }
+            },
+            {
+                id: 'd_kagekikame', name: '同族・加撃命', group: 'douzoku', target: 'douzoku', tags: ['atk', 'hp'],
+                grades: {
+                    EL: { atk: 2200, hp: 2200, spd: 0 },
+                    L: { atk: 2000, hp: 2000, spd: 0 },
+                    M: { atk: 1600, hp: 1600, spd: 0 },
+                    N: { atk: 1200, hp: 1200, spd: 0 }
+                }
+            },
+            {
+                id: 'd_kamegeki', name: '同族・加命撃', group: 'douzoku', target: 'douzoku', tags: ['hp', 'atk'],
+                grades: {
+                    EL: { atk: 2200, hp: 2200, spd: 0 },
+                    L: { atk: 2000, hp: 2000, spd: 0 },
+                    M: { atk: 1600, hp: 1600, spd: 0 },
+                    N: { atk: 1200, hp: 1200, spd: 0 }
+                }
+            },
+            {
+                id: 'd_kagekisoku', name: '同族・加撃速', group: 'douzoku', target: 'douzoku', tags: ['atk', 'spd'],
+                grades: {
+                    EL: { atk: 2200, hp: 0, spd: 33.3 },
+                    L: { atk: 2000, hp: 0, spd: 30 },
+                    M: { atk: 1600, hp: 0, spd: 25 },
+                    N: { atk: 1200, hp: 0, spd: 20 }
+                }
+            },
+            {
+                id: 'd_kamesoku', name: '同族・加命速', group: 'douzoku', target: 'douzoku', tags: ['hp', 'spd'],
+                grades: {
+                    EL: { atk: 0, hp: 2200, spd: 33.3 },
+                    L: { atk: 0, hp: 2000, spd: 30 },
+                    M: { atk: 0, hp: 1600, spd: 25 },
+                    N: { atk: 0, hp: 1200, spd: 20 }
+                }
+            },
+            {
+                id: 'd_sokumei', name: '同族・加速命', group: 'douzoku', target: 'douzoku', tags: ['spd', 'hp'],
+                grades: {
+                    EL: { atk: 0, hp: 2200, spd: 33.3 },
+                    L: { atk: 0, hp: 2000, spd: 30 },
+                    M: { atk: 0, hp: 1600, spd: 25 },
+                    N: { atk: 0, hp: 1200, spd: 20 }
+                }
+            },
+
+            // --- 撃種 ---
+            {
+                id: 'g_kageki', name: '撃種・加撃', group: 'gekishu', target: 'gekishu', tags: ['atk'],
+                grades: {
+                    EL: { atk: 2200, hp: 0, spd: 0 },
+                    L: { atk: 2000, hp: 0, spd: 0 },
+                    M: { atk: 1600, hp: 0, spd: 0 },
+                    N: { atk: 1200, hp: 0, spd: 0 }
+                }
+            },
+            {
+                id: 'g_kame', name: '撃種・加命', group: 'gekishu', target: 'gekishu', tags: ['hp'],
+                grades: {
+                    EL: { atk: 0, hp: 2200, spd: 0 },
+                    L: { atk: 0, hp: 2000, spd: 0 },
+                    M: { atk: 0, hp: 1600, spd: 0 },
+                    N: { atk: 0, hp: 1200, spd: 0 }
+                }
+            },
+            {
+                id: 'g_kagekikame', name: '撃種・加撃命', group: 'gekishu', target: 'gekishu', tags: ['atk', 'hp'],
+                grades: {
+                    EL: { atk: 1400, hp: 1400, spd: 0 },
+                    L: { atk: 1250, hp: 1250, spd: 0 },
+                    M: { atk: 1000, hp: 1000, spd: 0 },
+                    N: { atk: 750, hp: 750, spd: 0 }
+                }
+            },
+            {
+                id: 'g_kamegeki', name: '撃種・加命撃', group: 'gekishu', target: 'gekishu', tags: ['hp', 'atk'],
+                grades: {
+                    EL: { atk: 1400, hp: 1400, spd: 0 },
+                    L: { atk: 1250, hp: 1250, spd: 0 },
+                    M: { atk: 1000, hp: 1000, spd: 0 },
+                    N: { atk: 750, hp: 750, spd: 0 }
+                }
+            },
+            {
+                id: 'g_kagekisoku', name: '撃種・加撃速', group: 'gekishu', target: 'gekishu', tags: ['atk', 'spd'],
+                grades: {
+                    EL: { atk: 1400, hp: 0, spd: 22.2 },
+                    L: { atk: 1250, hp: 0, spd: 20 },
+                    M: { atk: 1000, hp: 0, spd: 16 },
+                    N: { atk: 750, hp: 0, spd: 12 }
+                }
+            },
+            {
+                id: 'g_kamesoku', name: '撃種・加命速', group: 'gekishu', target: 'gekishu', tags: ['hp', 'spd'],
+                grades: {
+                    EL: { atk: 0, hp: 1400, spd: 22.2 },
+                    L: { atk: 0, hp: 1250, spd: 20 },
+                    M: { atk: 0, hp: 1000, spd: 16 },
+                    N: { atk: 0, hp: 750, spd: 12 }
+                }
+            },
+            {
+                id: 'g_sokumei', name: '撃種・加速命', group: 'gekishu', target: 'gekishu', tags: ['spd', 'hp'],
+                grades: {
+                    EL: { atk: 0, hp: 1400, spd: 22.2 },
+                    L: { atk: 0, hp: 1250, spd: 20 },
+                    M: { atk: 0, hp: 1000, spd: 16 },
+                    N: { atk: 0, hp: 750, spd: 12 }
+                }
+            },
+
+            // --- 戦型 ---
+            {
+                id: 's_kageki', name: '戦型・加撃', group: 'senkei', target: 'senkei', tags: ['atk'],
+                grades: {
+                    EL: { atk: 2200, hp: 0, spd: 0 },
+                    L: { atk: 2000, hp: 0, spd: 0 },
+                    M: { atk: 1600, hp: 0, spd: 0 },
+                    N: { atk: 1200, hp: 0, spd: 0 }
+                }
+            },
+            {
+                id: 's_kame', name: '戦型・加命', group: 'senkei', target: 'senkei', tags: ['hp'],
+                grades: {
+                    EL: { atk: 0, hp: 2200, spd: 0 },
+                    L: { atk: 0, hp: 2000, spd: 0 },
+                    M: { atk: 0, hp: 1600, spd: 0 },
+                    N: { atk: 0, hp: 1200, spd: 0 }
+                }
+            },
+            {
+                id: 's_kagekikame', name: '戦型・加撃命', group: 'senkei', target: 'senkei', tags: ['atk', 'hp'],
+                grades: {
+                    EL: { atk: 1400, hp: 1400, spd: 0 },
+                    L: { atk: 1250, hp: 1250, spd: 0 },
+                    M: { atk: 1000, hp: 1000, spd: 0 },
+                    N: { atk: 750, hp: 750, spd: 0 }
+                }
+            },
+            {
+                id: 's_kamegeki', name: '戦型・加命撃', group: 'senkei', target: 'senkei', tags: ['hp', 'atk'],
+                grades: {
+                    EL: { atk: 1400, hp: 1400, spd: 0 },
+                    L: { atk: 1250, hp: 1250, spd: 0 },
+                    M: { atk: 1000, hp: 1000, spd: 0 },
+                    N: { atk: 750, hp: 750, spd: 0 }
+                }
+            },
+            {
+                id: 's_kagekisoku', name: '戦型・加撃速', group: 'senkei', target: 'senkei', tags: ['atk', 'spd'],
+                grades: {
+                    EL: { atk: 1400, hp: 0, spd: 22.2 },
+                    L: { atk: 1250, hp: 0, spd: 20 },
+                    M: { atk: 1000, hp: 0, spd: 16 },
+                    N: { atk: 750, hp: 0, spd: 12 }
+                }
+            },
+            {
+                id: 's_kamesoku', name: '戦型・加命速', group: 'senkei', target: 'senkei', tags: ['hp', 'spd'],
+                grades: {
+                    EL: { atk: 0, hp: 1400, spd: 22.2 },
+                    L: { atk: 0, hp: 1250, spd: 20 },
+                    M: { atk: 0, hp: 1000, spd: 16 },
+                    N: { atk: 0, hp: 750, spd: 12 }
+                }
+            },
+            {
+                id: 's_sokumei', name: '戦型・加速命', group: 'senkei', target: 'senkei', tags: ['spd', 'hp'],
+                grades: {
+                    EL: { atk: 0, hp: 1400, spd: 22.2 },
+                    L: { atk: 0, hp: 1250, spd: 20 },
+                    M: { atk: 0, hp: 1000, spd: 16 },
+                    N: { atk: 0, hp: 750, spd: 12 }
+                }
+            },
+
+            // --- その他 ---
+            { id: 'yugeki', name: '熱き友撃', group: 'other', target: 'self' },
+            { id: 'sokuhissatsu', name: '速必殺', group: 'other', target: 'self' },
+            { id: 'shomei', name: '将命削り', group: 'other', target: 'all' },
+            { id: 'heimei', name: '兵命削り', group: 'other', target: 'all' },
+            { id: 'kegageri', name: 'ケガ減り', group: 'other', target: 'self' },
+            { id: 'manabi', name: '学び', group: 'other', target: 'all' },
+            { id: 'score', name: 'スコア稼ぎ', group: 'other', target: 'all' }
+        ];
+
+        const FRUIT_TABS = [
+            { id: 'douzoku', label: '同族' },
+            { id: 'gekishu', label: '撃種' },
+            { id: 'senkei', label: '戦型' },
+            { id: 'other', label: 'その他' }
+        ];
+
+        const ACCOUNTS = ['メイン', 'サブ1', 'サブ2', 'サブ3'];
+        const FILTER_TABS = ['すべて', ...ACCOUNTS];
+
+        const parseFruitKey = (key) => {
+            if (!key) return null;
+            const [fruitId, grade = 'L'] = key.split(':');
+            const fruit = FRUIT_LIST.find(f => f.id === fruitId);
+            if (!fruit) return null;
+            const gradeObj = GRADE_TABS.find(g => g.id === grade) || GRADE_TABS[1];
+            const stat = fruit.grades ? (fruit.grades[grade] || { atk: 0, hp: 0, spd: 0 }) : { atk: 0, hp: 0, spd: 0 };
+            return {
+                key: `${fruitId}:${grade}`,
+                fruit,
+                grade,
+                gradeShort: gradeObj.short,
+                gradeLabel: gradeObj.label,
+                displayName: `${fruit.name}（${gradeObj.short}）`,
+                ...stat
+            };
+        };
+
+        const formatSpd = (val) => Math.round(val * 10) / 10;
+
+        const EMPTY_CHAR = {
+            masterNo: null,
+            masterId: '',
+            charName: '',
+            account: 'メイン',
+            race: '',
+            shotType: '',
+            battleType: '',
+            memo: '',
+            fruits: [],
+            status: '厳選完了'
+        };
+
+        function App() {
+            const [activeTab, setActiveTab] = useState('party');
+            const [accountFilter, setAccountFilter] = useState('すべて');
+            const [partyAccountTab, setPartyAccountTab] = useState('すべて');
+
+            // 実の3段タブ用ステート（1段目: 対象 / 2段目: 属性 / 3段目: 階級）
+            const [fruitGroupTab, setFruitGroupTab] = useState('douzoku');
+            const [fruitAttrTab, setFruitAttrTab] = useState('atk');
+            const [fruitGradeTab, setFruitGradeTab] = useState('L');
+
+            // 登録画面のマスター検索用
+            const [nameSearch, setNameSearch] = useState('');
+            const [noSearch, setNoSearch] = useState('');
+
+            // 一覧・呼出画面の検索用
+            const [listNameSearch, setListNameSearch] = useState('');
+            const [listNoSearch, setListNoSearch] = useState('');
+
+            const [presets, setPresets] = useState(() => {
+                const saved = localStorage.getItem('monst_presets_v2');
+                if (saved) {
+                    return JSON.parse(saved).map(p => ({
+                        ...p,
+                        fruits: (p.fruits || []).map(f => f.includes(':') ? f : `${f}:L`)
+                    }));
+                }
+
+                return [
+                    {
+                        id: '1',
+                        masterNo: 2450,
+                        masterId: 'lucifer_haitoku',
+                        charName: '背徳の堕天使 ルシファー',
+                        account: 'メイン',
+                        race: '妖精',
+                        shotType: '反射',
+                        battleType: '砲撃',
+                        memo: '天魔・高難易度用',
+                        fruits: ['d_kageki:EL', 'd_kagekikame:L', 'd_kagekisoku:L'],
+                        status: '厳選完了'
+                    },
+                    {
+                        id: '2',
+                        masterNo: 2451,
+                        masterId: 'lucifer_hangyaku',
+                        charName: '反逆の堕天使 ルシファー',
+                        account: 'サブ1',
+                        race: '妖精',
+                        shotType: '貫通',
+                        battleType: '砲撃',
+                        memo: 'メインとの併用用（撃種積み）',
+                        fruits: ['g_kageki:L', 'g_kagekikame:L', 'g_kagekisoku:L'],
+                        status: '厳選完了'
+                    },
+                    {
+                        id: '3',
+                        masterNo: 6120,
+                        masterId: 'yakumo_dai',
+                        charName: '破邪の聖騎士 ヤクモ',
+                        account: 'メイン',
+                        race: '聖騎士',
+                        shotType: '貫通',
+                        battleType: '砲撃',
+                        memo: '聖騎士なのでルシファーの同族実は乗らない',
+                        fruits: ['yugeki:EL', 'sokuhissatsu:L', 's_kageki:L'],
+                        status: '厳選完了'
+                    }
+                ];
+            });
+
+            const [party, setParty] = useState([null, null, null, null]);
+            const [selectingSlot, setSelectingSlot] = useState(null);
+
+            // 保存済みパーティ一覧
+            const [savedParties, setSavedParties] = useState(() => {
+                const saved = localStorage.getItem('monst_saved_parties_v1');
+                return saved ? JSON.parse(saved) : [];
+            });
+            const [partyNameInput, setPartyNameInput] = useState('');
+
+            const [editingId, setEditingId] = useState(null);
+            const [newChar, setNewChar] = useState(EMPTY_CHAR);
+
+            useEffect(() => {
+                localStorage.setItem('monst_presets_v2', JSON.stringify(presets));
+            }, [presets]);
+
+            useEffect(() => {
+                localStorage.setItem('monst_saved_parties_v1', JSON.stringify(savedParties));
+            }, [savedParties]);
+
+            const clearMasterSearch = () => {
+                setNameSearch('');
+                setNoSearch('');
+            };
+
+            const resetFruitTabs = () => {
+                setFruitGroupTab('douzoku');
+                setFruitAttrTab('atk');
+                setFruitGradeTab('L');
+            };
+
+            const handleSelectMasterChar = (masterChar) => {
+                setNewChar(prev => ({
+                    ...prev,
+                    masterNo: masterChar.no ?? null,
+                    masterId: masterChar.id || masterChar.name,
+                    charName: masterChar.name,
+                    race: masterChar.race,
+                    shotType: masterChar.shotType,
+                    battleType: masterChar.battleType
+                }));
+                clearMasterSearch();
+            };
+
+            const toggleFruitKey = (fruitKey) => {
+                const exists = newChar.fruits.includes(fruitKey);
+                setNewChar({
+                    ...newChar,
+                    fruits: exists
+                        ? newChar.fruits.filter(k => k !== fruitKey)
+                        : [...newChar.fruits, fruitKey]
+                });
+            };
+
+            const handleSavePreset = () => {
+                if (!newChar.charName) return alert('キャラクターを選択してください');
+
+                if (editingId) {
+                    const updated = presets.map(p => p.id === editingId ? { ...newChar, id: editingId } : p);
+                    setPresets(updated);
+                    setParty(party.map(p => p?.id === editingId ? { ...newChar, id: editingId } : p));
+                    setEditingId(null);
+                } else {
+                    const newItem = { ...newChar, id: Date.now().toString() };
+                    setPresets([...presets, newItem]);
+                }
+
+                setAccountFilter(newChar.account);
+                setNewChar(EMPTY_CHAR);
+                resetFruitTabs();
+                clearMasterSearch();
+                setActiveTab('presets');
+            };
+
+            const startEditPreset = (preset) => {
+                setEditingId(preset.id);
+                setNewChar({
+                    masterNo: preset.masterNo ?? null,
+                    masterId: preset.masterId || '',
+                    charName: preset.charName,
+                    account: preset.account,
+                    race: preset.race,
+                    shotType: preset.shotType,
+                    battleType: preset.battleType,
+                    memo: preset.memo || '',
+                    fruits: (preset.fruits || []).map(f => f.includes(':') ? f : `${f}:L`),
+                    status: preset.status
+                });
+                resetFruitTabs();
+                clearMasterSearch();
+                setActiveTab('add');
+            };
+
+            const handleDeletePreset = (id) => {
+                if (confirm('このプリセットを削除しますか？')) {
+                    setPresets(presets.filter(p => p.id !== id));
+                    setParty(party.map(p => p?.id === id ? null : p));
+                }
+            };
+
+            const handleOpenSlotSelector = (idx) => {
+                setSelectingSlot(idx);
+                if (party[idx]) {
+                    setPartyAccountTab(party[idx].account);
+                } else {
+                    setPartyAccountTab('すべて');
+                }
+            };
+
+            const selectPresetForParty = (preset) => {
+                if (selectingSlot === null) return;
+                const usedIndex = party.findIndex((p, i) => p?.id === preset.id && i !== selectingSlot);
+                if (usedIndex !== -1) return;
+
+                const newParty = [...party];
+                newParty[selectingSlot] = preset;
+                setParty(newParty);
+                setSelectingSlot(null);
+            };
+
+            const handleSaveCurrentParty = () => {
+                const trimmedName = partyNameInput.trim();
+                if (!trimmedName) return alert('パーティ名を入力してください（例: 高難易度周回用）');
+                if (!party.some(Boolean)) return alert('1体以上キャラをセットしてから保存してください');
+
+                const presetIds = party.map(p => (p ? p.id : null));
+                const newSavedParty = {
+                    id: Date.now().toString(),
+                    name: trimmedName,
+                    presetIds
+                };
+
+                setSavedParties([newSavedParty, ...savedParties]);
+                setPartyNameInput('');
+            };
+
+            const handleLoadSavedParty = (savedP) => {
+                const restored = (savedP.presetIds || [null, null, null, null]).map(id => {
+                    if (!id) return null;
+                    return presets.find(p => p.id === id) || null;
+                });
+                setParty(restored);
+                setSelectingSlot(null);
+            };
+
+            const handleDeleteSavedParty = (id) => {
+                if (confirm('この保存済みパーティを削除しますか？')) {
+                    setSavedParties(savedParties.filter(sp => sp.id !== id));
+                }
+            };
+
+            const doesFruitApply = (fruit, giver, receiver) => {
+                if (!fruit || !giver || !receiver) return false;
+                if (fruit.target === 'douzoku') return giver.race === receiver.race;
+                if (fruit.target === 'gekishu') return giver.shotType === receiver.shotType;
+                if (fruit.target === 'senkei') return giver.battleType === receiver.battleType;
+                if (fruit.target === 'all') return true;
+                if (fruit.target === 'self') return giver.id === receiver.id;
+                return false;
+            };
+
+            const calculatePartyStats = () => {
+                let totalAtk = 0;
+                let totalHp = 0;
+                let totalSpd = 0;
+                let hasShomei = false;
+                let hasHeimei = false;
+
+                party.forEach(giver => {
+                    if (!giver) return;
+                    giver.fruits.forEach(fKey => {
+                        const parsed = parseFruitKey(fKey);
+                        if (!parsed) return;
+                        if (parsed.fruit.id === 'shomei') hasShomei = true;
+                        if (parsed.fruit.id === 'heimei') hasHeimei = true;
+                    });
+                });
+
+                const perSlot = party.map((receiver) => {
+                    if (!receiver) return { atk: 0, hp: 0, spd: 0 };
+
+                    let atk = 0;
+                    let hp = 0;
+                    let spd = 0;
+
+                    party.forEach((giver) => {
+                        if (!giver) return;
+                        giver.fruits.forEach(fKey => {
+                            const parsed = parseFruitKey(fKey);
+                            if (!parsed) return;
+                            if (doesFruitApply(parsed.fruit, giver, receiver)) {
+                                atk += parsed.atk;
+                                hp += parsed.hp;
+                                spd += parsed.spd;
+                            }
+                        });
+                    });
+
+                    totalAtk += atk;
+                    totalHp += hp;
+                    totalSpd += spd;
+
+                    return { atk, hp, spd: formatSpd(spd) };
+                });
+
+                return {
+                    totalAtk,
+                    totalHp,
+                    totalSpd: formatSpd(totalSpd),
+                    hasShomei,
+                    hasHeimei,
+                    perSlot
+                };
+            };
+
+            const stats = calculatePartyStats();
+
+            const hiraListNameQuery = toHiragana(listNameSearch.trim());
+            const halfListNoQuery = toHalfWidthDigits(listNoSearch);
+
+            const filteredPresetsForList = presets.filter(p => {
+                const accMatch = accountFilter === 'すべて' || p.account === accountFilter;
+                if (!accMatch) return false;
+
+                const fruitNames = (p.fruits || [])
+                    .map(k => parseFruitKey(k)?.displayName || '')
+                    .join(' ');
+
+                const nameMatch = !hiraListNameQuery ||
+                    toHiragana(p.charName || '').includes(hiraListNameQuery) ||
+                    toHiragana(p.race || '').includes(hiraListNameQuery) ||
+                    toHiragana(p.memo || '').includes(hiraListNameQuery) ||
+                    toHiragana(fruitNames).includes(hiraListNameQuery);
+
+                const noStr = p.masterNo !== undefined && p.masterNo !== null ? String(p.masterNo) : '';
+                const noMatch = !halfListNoQuery || noStr.includes(halfListNoQuery);
+
+                return nameMatch && noMatch;
+            });
+
+            const filteredPresetsForParty = partyAccountTab === 'すべて'
+                ? presets
+                : presets.filter(p => p.account === partyAccountTab);
+
+            const hiraNameQuery = toHiragana(nameSearch.trim());
+            const halfNoQuery = toHalfWidthDigits(noSearch);
+            const hasSearchInput = Boolean(hiraNameQuery || halfNoQuery);
+
+            const searchMatchedChars = hasSearchInput
+                ? MASTER_CHARS.filter(m => {
+                    const nameMatch = !hiraNameQuery ||
+                        toHiragana(m.name || '').includes(hiraNameQuery) ||
+                        toHiragana(m.race || '').includes(hiraNameQuery);
+
+                    const noStr = m.no !== undefined && m.no !== null ? String(m.no) : '';
+                    const noMatch = !halfNoQuery || noStr.includes(halfNoQuery);
+
+                    return nameMatch && noMatch;
+                })
+                : [];
+            const visibleMasterChars = searchMatchedChars.slice(0, 30);
+
+            // 1段目（対象）＋ 2段目（複数属性一致）で絞り込み
+            const visibleFruits = FRUIT_LIST.filter(f => {
+            if (f.group !== fruitGroupTab) return false;
+            if (fruitGroupTab === 'other') return true;
+            return Array.isArray(f.tags) && f.tags.includes(fruitAttrTab);
+            });
+
+            return (
+                <div className="max-w-md mx-auto min-h-screen pb-24 bg-slate-900 border-x border-slate-800">
+                    {/* ヘッダー */}
+                    <header className="bg-slate-800 p-4 sticky top-0 z-10 border-b border-slate-700 flex justify-between items-center">
+                        <h1 className="text-lg font-bold text-amber-400 flex items-center gap-2">
+                            <i className="fa-solid fa-shield-halved"></i> 神殿厳選メモ
+                        </h1>
+                        <span className="text-xs bg-slate-700 text-slate-300 px-2 py-1 rounded">自分専用</span>
+                    </header>
+
+                    <main className="p-4">
+                        {/* --- タブ1: パーティ編成 --- */}
+                        {activeTab === 'party' && (
+                            <div>
+                                <div className="flex justify-between items-center mb-3">
+                                    <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider">パーティ編成＆実の反映計算</h2>
+                                    {party.some(Boolean) && (
+                                        <button
+                                            onClick={() => { setParty([null, null, null, null]); setSelectingSlot(null); }}
+                                            className="text-xs text-slate-400 hover:text-red-400"
+                                        >
+                                            全解除
+                                        </button>
+                                    )}
+                                </div>
+
+                                {/* 1P〜4Pのスロット */}
+                                <div className="grid grid-cols-2 gap-3 mb-4">
+                                    {[0, 1, 2, 3].map((idx) => {
+                                        const char = party[idx];
+                                        const slotStat = stats.perSlot[idx];
+                                        const isSelectingThis = selectingSlot === idx;
+
+                                        return (
+                                            <div
+                                                key={idx}
+                                                onClick={() => handleOpenSlotSelector(idx)}
+                                                className={`p-3 rounded-xl border cursor-pointer transition relative ${isSelectingThis
+                                                        ? 'bg-slate-800 border-amber-400 ring-2 ring-amber-400/40'
+                                                        : char
+                                                            ? 'bg-slate-800 border-amber-500/50 hover:border-amber-400'
+                                                            : 'bg-slate-800/40 border-dashed border-slate-700 flex flex-col items-center justify-center min-h-[130px] hover:border-slate-500'
+                                                    }`}
+                                            >
+                                                <span className="absolute top-2 left-2 text-[10px] bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded font-mono">
+                                                    {idx + 1}P
+                                                </span>
+
+                                                {char ? (
+                                                    <div className="mt-4">
+                                                        <div className="flex justify-between items-start gap-1">
+                                                            <span className="font-bold text-slate-100 text-sm truncate">{char.charName}</span>
+                                                            <span className="text-[10px] shrink-0 bg-indigo-900/80 text-indigo-300 px-1.5 py-0.5 rounded border border-indigo-700">
+                                                                {char.account}
+                                                            </span>
+                                                        </div>
+
+                                                        <div className="text-[10px] text-slate-400 mt-0.5">
+                                                            {char.masterNo ? `No.${char.masterNo} / ` : ''}{char.race} / {char.shotType} / {char.battleType}
+                                                        </div>
+
+                                                        <div className="mt-2 bg-slate-900/80 p-1.5 rounded border border-slate-700/60 text-[10px] space-y-0.5">
+                                                            <div className="text-amber-300 font-semibold">攻 +{slotStat.atk}</div>
+                                                            <div className="text-emerald-300 font-semibold">HP +{slotStat.hp}</div>
+                                                            <div className="text-sky-300 font-semibold">速 +{slotStat.spd}</div>
+                                                        </div>
+
+                                                        <button
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setParty(party.map((p, i) => i === idx ? null : p));
+                                                            }}
+                                                            className="absolute top-2 right-2 text-slate-500 hover:text-red-400 text-xs p-0.5"
+                                                        >
+                                                            <i className="fa-solid fa-xmark"></i>
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <div className="text-center text-slate-500">
+                                                        <i className="fa-solid fa-plus text-lg mb-1"></i>
+                                                        <div className="text-xs">キャラ選択</div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* PT全体の攻撃・HP・スピード合計 */}
+                                <div className="bg-slate-800/90 p-3.5 rounded-xl border border-slate-700 mb-4">
+                                    <h3 className="text-xs font-bold text-amber-400 mb-2 flex items-center gap-1.5">
+                                        <i className="fa-solid fa-bolt"></i> このPTの実による加算合計（同族/撃種/戦型反映後）
+                                    </h3>
+                                    <div className="grid grid-cols-3 gap-2 text-center text-xs mb-2">
+                                        <div className="bg-slate-900/80 p-2 rounded border border-slate-700/50">
+                                            <div className="text-slate-400 text-[10px]">攻撃力合計</div>
+                                            <div className="font-bold text-amber-300 text-sm">+{stats.totalAtk}</div>
+                                        </div>
+                                        <div className="bg-slate-900/80 p-2 rounded border border-slate-700/50">
+                                            <div className="text-slate-400 text-[10px]">HP合計</div>
+                                            <div className="font-bold text-emerald-300 text-sm">+{stats.totalHp}</div>
+                                        </div>
+                                        <div className="bg-slate-900/80 p-2 rounded border border-slate-700/50">
+                                            <div className="text-slate-400 text-[10px]">スピード合計</div>
+                                            <div className="font-bold text-sky-300 text-sm">+{stats.totalSpd}</div>
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-2 text-[11px]">
+                                        <span className={`px-2 py-0.5 rounded ${stats.hasShomei ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-700' : 'bg-slate-900 text-slate-600'}`}>
+                                            将命削り {stats.hasShomei ? 'あり' : 'なし'}
+                                        </span>
+                                        <span className={`px-2 py-0.5 rounded ${stats.hasHeimei ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-700' : 'bg-slate-900 text-slate-600'}`}>
+                                            兵命削り {stats.hasHeimei ? 'あり' : 'なし'}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {/* パーティの名前つき保存＆呼び出し */}
+                                <div className="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 mb-4">
+                                    <h3 className="text-xs font-bold text-indigo-300 mb-2 flex items-center gap-1.5">
+                                        <i className="fa-solid fa-bookmark"></i> パーティの保存・呼び出し
+                                    </h3>
+
+                                    <div className="flex gap-2 mb-3">
+                                        <input
+                                            type="text"
+                                            placeholder="例: 高難易度周回用、イベント周回用"
+                                            value={partyNameInput}
+                                            onChange={e => setPartyNameInput(e.target.value)}
+                                            className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={handleSaveCurrentParty}
+                                            className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-2 rounded-lg text-xs shrink-0 transition"
+                                        >
+                                            保存
+                                        </button>
+                                    </div>
+
+                                    {savedParties.length === 0 ? (
+                                        <div className="text-[11px] text-slate-500 text-center py-2">
+                                            保存されたパーティはありません。名前をつけて保存するとここからすぐ呼び出せます。
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                                            {savedParties.map(sp => {
+                                                const memberNames = (sp.presetIds || []).map((id, i) => {
+                                                    if (!id) return `${i + 1}P:空き`;
+                                                    const found = presets.find(p => p.id === id);
+                                                    return `${i + 1}P:${found ? found.charName : '削除済'}`;
+                                                });
+
+                                                return (
+                                                    <div
+                                                        key={sp.id}
+                                                        className="bg-slate-900/90 border border-slate-700/80 rounded-lg p-2.5 flex justify-between items-center gap-2"
+                                                    >
+                                                        <div className="min-w-0">
+                                                            <div className="font-bold text-xs text-slate-100 truncate">{sp.name}</div>
+                                                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                                                {memberNames.join(' / ')}
+                                                            </div>
+                                                        </div>
+                                                        <div className="flex items-center gap-1.5 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleLoadSavedParty(sp)}
+                                                                className="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold px-2.5 py-1.5 rounded transition"
+                                                            >
+                                                                呼出
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteSavedParty(sp.id)}
+                                                                className="text-slate-500 hover:text-red-400 p-1.5 text-xs"
+                                                                title="削除"
+                                                            >
+                                                                <i className="fa-regular fa-trash-can"></i>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* PT枠タップ時のキャラ選択エリア */}
+                                {selectingSlot !== null && (
+                                    <div className="bg-slate-800/60 p-3.5 rounded-xl border border-amber-500/40">
+                                        <div className="flex justify-between items-center mb-2.5">
+                                            <h3 className="text-sm font-bold text-amber-300">
+                                                {selectingSlot + 1}P にセットするキャラを選択
+                                            </h3>
+                                            <button onClick={() => setSelectingSlot(null)} className="text-xs text-slate-400 hover:text-white">
+                                                閉じる
+                                            </button>
+                                        </div>
+
+                                        <div className="flex gap-1 overflow-x-auto pb-2 mb-3">
+                                            {FILTER_TABS.map(tab => (
+                                                <button
+                                                    key={tab}
+                                                    onClick={() => setPartyAccountTab(tab)}
+                                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition ${partyAccountTab === tab
+                                                            ? 'bg-indigo-600 text-white'
+                                                            : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-700'
+                                                        }`}
+                                                >
+                                                    {tab}
+                                                </button>
+                                            ))}
+                                        </div>
+
+                                        <div className="space-y-2.5">
+                                            {filteredPresetsForParty.length === 0 ? (
+                                                <div className="text-center py-6 text-slate-500 text-xs">
+                                                    「{partyAccountTab}」に登録されているキャラがありません。
+                                                </div>
+                                            ) : (
+                                                filteredPresetsForParty.map(p => {
+                                                    const usedSlotIndex = party.findIndex((item, i) => item?.id === p.id && i !== selectingSlot);
+                                                    const isAlreadyUsed = usedSlotIndex !== -1;
+
+                                                    return (
+                                                        <div
+                                                            key={p.id}
+                                                            onClick={() => !isAlreadyUsed && selectPresetForParty(p)}
+                                                            className={`p-3 rounded-xl border transition ${isAlreadyUsed
+                                                                    ? 'bg-slate-900/60 border-slate-800 opacity-50 cursor-not-allowed'
+                                                                    : 'bg-slate-800 border-slate-700 hover:border-amber-400 cursor-pointer'
+                                                                }`}
+                                                        >
+                                                            <div className="flex justify-between items-center mb-1">
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="font-bold text-sm text-slate-100">{p.charName}</span>
+                                                                    <span className="text-[11px] bg-indigo-900/80 text-indigo-300 px-2 py-0.5 rounded border border-indigo-700">
+                                                                        {p.account}
+                                                                    </span>
+                                                                </div>
+                                                                {isAlreadyUsed ? (
+                                                                    <span className="text-[11px] font-bold bg-slate-700 text-slate-300 px-2 py-0.5 rounded">
+                                                                        {usedSlotIndex + 1}Pに編成中
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="text-[10px] text-slate-400">
+                                                                        {p.masterNo ? `No.${p.masterNo} / ` : ''}{p.race} / {p.shotType} / {p.battleType}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+
+                                                            {p.memo && <div className="text-xs text-slate-400 mb-1.5">{p.memo}</div>}
+
+                                                            <div className="flex flex-wrap gap-1">
+                                                                {p.fruits.map(fKey => {
+                                                                    const parsed = parseFruitKey(fKey);
+                                                                    if (!parsed) return null;
+                                                                    return (
+                                                                        <span key={fKey} className="text-[11px] bg-slate-900 text-amber-300/90 px-2 py-0.5 rounded border border-slate-700">
+                                                                            {parsed.displayName}
+                                                                        </span>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* --- タブ2: 登録済みプリセット一覧 --- */}
+                        {activeTab === 'presets' && (
+                            <div>
+                                <h2 className="text-sm font-bold text-slate-400 mb-3 uppercase tracking-wider">厳選プリセット一覧</h2>
+
+                                <div className="flex gap-1.5 overflow-x-auto pb-2 mb-3">
+                                    {FILTER_TABS.map(tab => {
+                                        const count = tab === 'すべて'
+                                            ? presets.length
+                                            : presets.filter(p => p.account === tab).length;
+                                        return (
+                                            <button
+                                                key={tab}
+                                                onClick={() => setAccountFilter(tab)}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 transition flex items-center gap-1.5 ${accountFilter === tab
+                                                        ? 'bg-indigo-600 text-white'
+                                                        : 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700'
+                                                    }`}
+                                            >
+                                                <span>{tab}</span>
+                                                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${accountFilter === tab ? 'bg-indigo-800 text-indigo-100' : 'bg-slate-900 text-slate-500'
+                                                    }`}>
+                                                    {count}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="bg-slate-800/70 p-2.5 rounded-xl border border-slate-700/80 mb-3 space-y-2">
+                                    <div className="relative">
+                                        <input
+                                            type="text"
+                                            placeholder="キャラ名・実・メモ検索（ひらがな/カタカナOK 例: るし, 加撃）"
+                                            value={listNameSearch}
+                                            onChange={e => setListNameSearch(e.target.value)}
+                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 pr-8 text-xs text-white focus:outline-none focus:border-amber-400"
+                                        />
+                                        {listNameSearch && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setListNameSearch('')}
+                                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
+                                            >
+                                                <i className="fa-solid fa-xmark"></i>
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                        <div className="relative flex-1">
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                placeholder="図鑑No.検索（半角・全角OK 例: 2450, ２４５０）"
+                                                value={listNoSearch}
+                                                onChange={e => setListNoSearch(e.target.value)}
+                                                className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 pr-8 text-xs text-white focus:outline-none focus:border-amber-400"
+                                            />
+                                            {listNoSearch && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setListNoSearch('')}
+                                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
+                                                >
+                                                    <i className="fa-solid fa-xmark"></i>
+                                                </button>
+                                            )}
+                                        </div>
+                                        {(listNameSearch || listNoSearch) && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setListNameSearch(''); setListNoSearch(''); }}
+                                                className="text-[11px] text-slate-400 hover:text-white px-2 py-1.5 bg-slate-900 rounded-lg border border-slate-700 shrink-0"
+                                            >
+                                                クリア
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="space-y-3">
+                                    {filteredPresetsForList.length === 0 ? (
+                                        <div className="text-center py-10 text-slate-500 text-sm bg-slate-800/40 rounded-xl border border-slate-800">
+                                            条件に該当するキャラがありません。
+                                        </div>
+                                    ) : (
+                                        filteredPresetsForList.map(p => (
+                                            <div
+                                                key={p.id}
+                                                className="p-3.5 rounded-xl border bg-slate-800 border-slate-700"
+                                            >
+                                                <div className="flex justify-between items-start mb-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="font-bold text-base text-slate-100">{p.charName}</span>
+                                                        <span className="text-xs bg-indigo-900/80 text-indigo-300 px-2 py-0.5 rounded border border-indigo-700">
+                                                            {p.account}
+                                                        </span>
+                                                    </div>
+                                                    <span className={`text-[10px] px-2 py-0.5 rounded ${p.status === '厳選完了'
+                                                            ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                                                            : 'bg-amber-950 text-amber-400 border border-amber-800'
+                                                        }`}>
+                                                        {p.status}
+                                                    </span>
+                                                </div>
+
+                                                <div className="text-xs text-slate-400 mb-1.5">
+                                                    {p.masterNo ? <>No.<span className="text-slate-200">{p.masterNo}</span> ／ </> : ''}
+                                                    種族: <span className="text-slate-200">{p.race}</span> ／
+                                                    撃種: <span className="text-slate-200">{p.shotType}</span> ／
+                                                    戦型: <span className="text-slate-200">{p.battleType}</span>
+                                                </div>
+
+                                                {p.memo && <div className="text-xs text-slate-400 mb-2">{p.memo}</div>}
+
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {p.fruits.map(fKey => {
+                                                        const parsed = parseFruitKey(fKey);
+                                                        if (!parsed) return null;
+                                                        return (
+                                                            <span key={fKey} className="text-xs bg-slate-900 text-amber-300/90 px-2 py-1 rounded border border-slate-700">
+                                                                {parsed.displayName}
+                                                            </span>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                <div className="mt-3 pt-2 border-t border-slate-700/60 flex justify-end gap-4">
+                                                    <button
+                                                        onClick={() => startEditPreset(p)}
+                                                        className="text-xs text-sky-400 hover:text-sky-300"
+                                                    >
+                                                        <i className="fa-solid fa-pen mr-1"></i>編集
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDeletePreset(p.id)}
+                                                        className="text-xs text-red-400 hover:text-red-300"
+                                                    >
+                                                        <i className="fa-regular fa-trash-can mr-1"></i>削除
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* --- タブ3: 新規プリセット登録・編集 --- */}
+                        {activeTab === 'add' && (
+                            <div>
+                                <div className="flex justify-between items-center mb-3">
+                                    <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider">
+                                        {editingId ? '厳選キャラ・実の編集' : '厳選キャラ・実の登録'}
+                                    </h2>
+                                    {editingId && (
+                                        <button
+                                            onClick={() => {
+                                                setEditingId(null);
+                                                setNewChar(EMPTY_CHAR);
+                                                resetFruitTabs();
+                                                clearMasterSearch();
+                                                setActiveTab('presets');
+                                            }}
+                                            className="text-xs text-slate-400 hover:text-white"
+                                        >
+                                            編集キャンセル
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="bg-slate-800 p-4 rounded-xl border border-slate-700 space-y-4 text-sm">
+                                    {/* 1. キャラクター選択 */}
+                                    <div>
+                                        <div className="flex justify-between items-center mb-1.5">
+                                            <label className="text-xs text-slate-400">
+                                                キャラクター検索・選択 <span className="text-red-400">*</span>
+                                            </label>
+                                            <span className="text-[10px] text-slate-500">図鑑 {MASTER_CHARS.length}体</span>
+                                        </div>
+
+                                        {MASTER_CHARS.length > 0 ? (
+                                            <>
+                                                <div className="grid grid-cols-1 gap-2">
+                                                    <div className="relative">
+                                                        <input
+                                                            type="text"
+                                                            placeholder="キャラ名・種族（ひらがな/カタカナOK 例: るし, ルシ）"
+                                                            value={nameSearch}
+                                                            onChange={e => setNameSearch(e.target.value)}
+                                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 pr-8 text-xs text-white focus:outline-none focus:border-amber-400"
+                                                        />
+                                                        {nameSearch && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setNameSearch('')}
+                                                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
+                                                            >
+                                                                <i className="fa-solid fa-xmark"></i>
+                                                            </button>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="relative">
+                                                        <input
+                                                            type="text"
+                                                            inputMode="numeric"
+                                                            placeholder="図鑑No.（半角・全角数字OK 例: 2450, ２４５０）"
+                                                            value={noSearch}
+                                                            onChange={e => setNoSearch(e.target.value)}
+                                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 pr-8 text-xs text-white focus:outline-none focus:border-amber-400"
+                                                        />
+                                                        {noSearch && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setNoSearch('')}
+                                                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
+                                                            >
+                                                                <i className="fa-solid fa-xmark"></i>
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {hasSearchInput && (
+                                                    <div className="mt-2 bg-slate-900/90 border border-slate-700 rounded-lg p-2">
+                                                        <div className="flex justify-between items-center text-[10px] text-slate-400 mb-1.5 px-1">
+                                                            <span>検索結果: {searchMatchedChars.length}件</span>
+                                                            {searchMatchedChars.length > 30 && (
+                                                                <span className="text-amber-300">上位30件を表示中（絞り込んでください）</span>
+                                                            )}
+                                                        </div>
+
+                                                        {visibleMasterChars.length === 0 ? (
+                                                            <div className="text-center py-4 text-xs text-slate-500">
+                                                                一致するキャラが見つかりません。
+                                                            </div>
+                                                        ) : (
+                                                            <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                                                                {visibleMasterChars.map(m => {
+                                                                    const isPicked = newChar.charName === m.name && newChar.masterNo === (m.no ?? null);
+                                                                    return (
+                                                                        <button
+                                                                            key={m.id || `${m.no}-${m.name}`}
+                                                                            type="button"
+                                                                            onClick={() => handleSelectMasterChar(m)}
+                                                                            className={`p-2 rounded-lg text-xs border transition text-left ${isPicked
+                                                                                    ? 'bg-amber-600/90 border-amber-400 text-white font-bold'
+                                                                                    : 'bg-slate-800 border-slate-700 text-slate-200 hover:border-amber-400'
+                                                                                }`}
+                                                                        >
+                                                                            <div className="truncate">
+                                                                                {m.no !== undefined && m.no !== null ? (
+                                                                                    <span className="text-[10px] text-amber-300/90 font-mono mr-1.5">No.{m.no}</span>
+                                                                                ) : null}
+                                                                                <span>{m.name}</span>
+                                                                            </div>
+                                                                            <div className="text-[10px] opacity-80 mt-0.5">{m.race} / {m.shotType} / {m.battleType}</div>
+                                                                        </button>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </>
+                                        ) : (
+                                            <div className="text-xs text-amber-300 bg-slate-900 p-3 rounded border border-amber-700/50">
+                                                `characters.js` が読み込めていません。同じフォルダに配置されているか確認してください。
+                                            </div>
+                                        )}
+
+                                        {newChar.charName ? (
+                                            <div className="mt-2 bg-slate-900/90 px-3 py-2 rounded-lg border border-amber-500/40 flex justify-between items-center text-xs gap-2">
+                                                <div className="truncate">
+                                                    {newChar.masterNo && (
+                                                        <span className="text-[11px] font-mono text-amber-400/90 mr-1.5">No.{newChar.masterNo}</span>
+                                                    )}
+                                                    <span className="font-bold text-amber-300">{newChar.charName}</span>
+                                                </div>
+                                                <span className="text-slate-300 shrink-0">{newChar.race} / {newChar.shotType} / {newChar.battleType}</span>
+                                            </div>
+                                        ) : (
+                                            !hasSearchInput && (
+                                                <div className="mt-2 text-[11px] text-slate-500 px-1">
+                                                    上の検索欄にキャラ名（ひらがな・カタカナ可）または図鑑No.を入力して選択してください。
+                                                </div>
+                                            )
+                                        )}
+                                    </div>
+
+                                    {/* 2. 所持端末（アカウント） */}
+                                    <div>
+                                        <label className="block text-xs text-slate-400 mb-1">所持端末（アカウント）</label>
+                                        <div className="grid grid-cols-4 gap-1.5">
+                                            {ACCOUNTS.map(acc => (
+                                                <button
+                                                    key={acc}
+                                                    type="button"
+                                                    onClick={() => setNewChar({ ...newChar, account: acc })}
+                                                    className={`py-2 rounded-lg text-xs font-medium border transition ${newChar.account === acc
+                                                            ? 'bg-indigo-600 border-indigo-400 text-white'
+                                                            : 'bg-slate-900 border-slate-700 text-slate-400'
+                                                        }`}
+                                                >
+                                                    {acc}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* 3. 厳選ステータス */}
+                                    <div>
+                                        <label className="block text-xs text-slate-400 mb-1">厳選ステータス</label>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            {['厳選完了', '厳選中'].map(st => (
+                                                <button
+                                                    key={st}
+                                                    type="button"
+                                                    onClick={() => setNewChar({ ...newChar, status: st })}
+                                                    className={`py-2 rounded-lg text-xs font-medium border transition ${newChar.status === st
+                                                            ? st === '厳選完了'
+                                                                ? 'bg-emerald-700 border-emerald-500 text-white'
+                                                                : 'bg-amber-700 border-amber-500 text-white'
+                                                            : 'bg-slate-900 border-slate-700 text-slate-400'
+                                                        }`}
+                                                >
+                                                    {st}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* 4. セットしている実を選択（1段目: 対象 / 2段目: 属性 / 3段目: 階級） */}
+                                    <div>
+                                        <div className="flex justify-between items-center mb-1.5">
+                                            <label className="text-xs text-slate-400">
+                                                セットしている実を選択 ({newChar.fruits.length}個選択中)
+                                            </label>
+                                            {newChar.fruits.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setNewChar({ ...newChar, fruits: [] })}
+                                                    className="text-[11px] text-slate-400 hover:text-red-400"
+                                                >
+                                                    選択クリア
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {/* 1段目：実カテゴリタブ（同族 / 撃種 / 戦型 / その他） */}
+                                        <div className="grid grid-cols-4 gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700 mb-2">
+                                            {FRUIT_TABS.map(tab => {
+                                                const selectedInGroup = newChar.fruits.filter(k => {
+                                                    const parsed = parseFruitKey(k);
+                                                    return parsed && parsed.fruit.group === tab.id;
+                                                }).length;
+                                                const isActive = fruitGroupTab === tab.id;
+                                                return (
+                                                    <button
+                                                        key={tab.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setFruitGroupTab(tab.id);
+                                                            setFruitAttrTab('atk');
+                                                        }}
+                                                        className={`py-1.5 px-1 rounded-md text-xs font-bold transition flex items-center justify-center gap-1 ${isActive
+                                                                ? 'bg-amber-500 text-slate-950'
+                                                                : 'text-slate-400 hover:text-slate-200'
+                                                            }`}
+                                                    >
+                                                        <span>{tab.label}</span>
+                                                        {selectedInGroup > 0 && (
+                                                            <span className={`text-[10px] px-1.5 rounded-full ${isActive ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-500/20 text-amber-300'
+                                                                }`}>
+                                                                {selectedInGroup}
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {/* 2段目：属性・系統タブ（同族 / 撃種 / 戦型のとき表示：すべて / 加撃 / 加命 / 加速） */}
+                                        {fruitGroupTab !== 'other' && (
+                                            <div className="grid grid-cols-3 gap-1 bg-slate-900/80 p-1 rounded-lg border border-slate-700/80 mb-2">
+                                                {ATTR_TABS.map(attr => {
+                                                    const isActive = fruitAttrTab === attr.id;
+                                                    return (
+                                                        <button
+                                                            key={attr.id}
+                                                            type="button"
+                                                            onClick={() => setFruitAttrTab(attr.id)}
+                                                            className={`py-1.5 px-1 rounded-md text-[11px] font-bold transition ${isActive
+                                                                    ? 'bg-emerald-600 text-white'
+                                                                    : 'text-slate-400 hover:text-slate-200'
+                                                                }`}
+                                                        >
+                                                            {attr.label}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+
+                                        {/* 3段目：階級タブ（特級EL / 特級L / 特級M / 特級） */}
+                                        <div className="grid grid-cols-4 gap-1 bg-slate-900/70 p-1 rounded-lg border border-slate-700/80 mb-2.5">
+                                            {GRADE_TABS.map(g => {
+                                                const selectedInGrade = newChar.fruits.filter(k => {
+                                                    const parsed = parseFruitKey(k);
+                                                    return parsed && parsed.fruit.group === fruitGroupTab && parsed.grade === g.id;
+                                                }).length;
+                                                const isActive = fruitGradeTab === g.id;
+                                                return (
+                                                    <button
+                                                        key={g.id}
+                                                        type="button"
+                                                        onClick={() => setFruitGradeTab(g.id)}
+                                                        className={`py-1.5 px-1 rounded-md text-[11px] font-bold transition flex items-center justify-center gap-1 ${isActive
+                                                                ? 'bg-indigo-600 text-white'
+                                                                : 'text-slate-400 hover:text-slate-200'
+                                                            }`}
+                                                    >
+                                                        <span>{g.label}</span>
+                                                        {selectedInGrade > 0 && (
+                                                            <span className={`text-[10px] px-1.5 rounded-full ${isActive ? 'bg-indigo-900 text-indigo-100' : 'bg-indigo-500/20 text-indigo-300'
+                                                                }`}>
+                                                                {selectedInGrade}
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {/* 選択中タブの実一覧 */}
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                            {visibleFruits.map(f => {
+                                                const fruitKey = `${f.id}:${fruitGradeTab}`;
+                                                const isSelected = newChar.fruits.includes(fruitKey);
+                                                const stat = f.grades ? (f.grades[fruitGradeTab] || { atk: 0, hp: 0, spd: 0 }) : { atk: 0, hp: 0, spd: 0 };
+                                                const currentGradeShort = GRADE_TABS.find(g => g.id === fruitGradeTab)?.short || '';
+
+                                                return (
+                                                    <button
+                                                        key={`${fruitAttrTab}-${fruitKey}`}
+                                                        type="button"
+                                                        onClick={() => toggleFruitKey(fruitKey)}
+                                                        className={`p-2.5 rounded-lg text-left text-xs border transition ${isSelected
+                                                                ? 'bg-amber-950/60 border-amber-500 text-amber-200'
+                                                                : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'
+                                                            }`}
+                                                    >
+                                                        <div className="font-medium flex items-center justify-between gap-1">
+                                                            <span>{f.name}</span>
+                                                            <span className={`text-[10px] px-1.5 py-0.2 rounded ${fruitGradeTab === 'EL'
+                                                                    ? 'bg-rose-900/80 text-rose-200 border border-rose-700/70'
+                                                                    : 'bg-slate-800 text-slate-300'
+                                                                }`}>
+                                                                {currentGradeShort}
+                                                            </span>
+                                                        </div>
+                                                        {(stat.atk > 0 || stat.hp > 0 || stat.spd > 0) ? (
+                                                            <div className="text-[10px] text-slate-400 mt-0.5">
+                                                                {stat.atk > 0 ? `攻+${stat.atk} ` : ''}
+                                                                {stat.hp > 0 ? `HP+${stat.hp} ` : ''}
+                                                                {stat.spd > 0 ? `速+${stat.spd}` : ''}
+                                                            </div>
+                                                        ) : (
+                                                            <div className="text-[10px] text-slate-500 mt-0.5">
+                                                                {f.target === 'all' ? '全体効果' : '自身効果'}
+                                                            </div>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {/* 現在セット中の実まとめ */}
+                                        {newChar.fruits.length > 0 && (
+                                            <div className="mt-2.5 bg-slate-900/80 p-2 rounded-lg border border-slate-700/70">
+                                                <div className="text-[10px] text-slate-400 mb-1">選択中の実：</div>
+                                                <div className="flex flex-wrap gap-1">
+                                                    {newChar.fruits.map(fKey => {
+                                                        const parsed = parseFruitKey(fKey);
+                                                        if (!parsed) return null;
+                                                        return (
+                                                            <button
+                                                                key={fKey}
+                                                                type="button"
+                                                                onClick={() => toggleFruitKey(fKey)}
+                                                                className="text-[11px] bg-amber-950/70 text-amber-200 border border-amber-600/60 px-2 py-0.5 rounded flex items-center gap-1 hover:border-red-400"
+                                                            >
+                                                                <span>{parsed.displayName}</span>
+                                                                <i className="fa-solid fa-xmark text-[10px] opacity-75"></i>
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* 5. 用途メモ */}
+                                    <div>
+                                        <label className="block text-xs text-slate-400 mb-1">用途メモ</label>
+                                        <input
+                                            type="text"
+                                            placeholder="例: 天魔10用、同撃3種担当など"
+                                            value={newChar.memo}
+                                            onChange={e => setNewChar({ ...newChar, memo: e.target.value })}
+                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white focus:outline-none focus:border-amber-400"
+                                        />
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={handleSavePreset}
+                                        className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-3 rounded-lg transition"
+                                    >
+                                        {editingId ? '変更を保存する' : 'この内容でプリセット保存'}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* フッターナビゲーション */}
+                    <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-slate-800 border-t border-slate-700 flex justify-around p-2 text-xs">
+                        <button
+                            onClick={() => { setActiveTab('party'); setSelectingSlot(null); setEditingId(null); }}
+                            className={`flex flex-col items-center gap-1 py-1 px-3 rounded ${activeTab === 'party' ? 'text-amber-400' : 'text-slate-400'}`}
+                        >
+                            <i className="fa-solid fa-users text-base"></i>
+                            <span>PT編成</span>
+                        </button>
+                        <button
+                            onClick={() => { setActiveTab('presets'); setSelectingSlot(null); setEditingId(null); }}
+                            className={`flex flex-col items-center gap-1 py-1 px-3 rounded ${activeTab === 'presets' ? 'text-amber-400' : 'text-slate-400'}`}
+                        >
+                            <i className="fa-solid fa-list text-base"></i>
+                            <span>一覧・呼出</span>
+                        </button>
+                        <button
+                            onClick={() => { setActiveTab('add'); setSelectingSlot(null); }}
+                            className={`flex flex-col items-center gap-1 py-1 px-3 rounded ${activeTab === 'add' ? 'text-amber-400' : 'text-slate-400'}`}
+                        >
+                            <i className="fa-solid fa-plus-circle text-base"></i>
+                            <span>{editingId ? '編集中' : '登録'}</span>
+                        </button>
+                    </nav>
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+
+</html>
